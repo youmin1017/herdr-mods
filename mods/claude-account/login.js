@@ -1,13 +1,18 @@
 // "Log in new account" (kind: "window", props { name }): opens a tab running
 // `claude auth login` with its config in a fresh folder under ~/.ai-accounts, so the
 // current login is untouched, then watches that folder and saves what the login
-// wrote as `name`. The folder is deleted afterwards, or on Cancel. Gives up after
-// 10 minutes.
+// wrote as `name`. The folder is deleted afterwards, or on Cancel.
+//
+// With props { name, pin: <email>, folder } it opens a Claude tab pinned to `name`
+// (core/accounts.js): at once when the account's own folder is logged in as that
+// email, else after logging in there first. That folder stays.
+//
+// Gives up after 10 minutes.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, notify, run, checking } from "herdr";
-import { loginPlan, prepareLogin, finishLogin, cleanupLogin } from "./core/accounts.js";
+import { loginPlan, prepareLogin, finishLogin, cleanupLogin, pinReady, preparePin, finishPin, openPinned } from "./core/accounts.js";
 
 const WAIT_MS = 10 * 60 * 1000;
 
@@ -17,25 +22,40 @@ export class Login {
     this.error = null;
     this.dir = null;
     if (checking()) return;
-    const name = props()?.name;
+    const { name, pin, folder } = props() ?? {};
     cx.spawn(async (cx) => {
       try {
-        const { dir, argv } = loginPlan(name);
-        this.dir = dir;
-        await prepareLogin(dir);
-        run("tab.new", { name: `Claude login: ${name}`, argv, focus: true });
+        if (pin && await pinReady(name, pin)) {
+          openPinned(name, folder);
+          closeOverlay(props()?.overlay);
+          return;
+        }
+        let plan;
+        if (pin) {
+          plan = await preparePin(name);
+        } else {
+          plan = loginPlan(name);
+          await prepareLogin(plan.dir);
+        }
+        this.dir = plan.dir;
+        run("tab.new", { name: `Claude login: ${name}`, argv: plan.argv, focus: true });
         const until = Date.now() + WAIT_MS;
         let saved = null;
         while (!saved && this.state === "waiting" && Date.now() < until) {
           await cx.sleep(2000);
-          saved = await finishLogin(dir, name);
+          saved = pin ? await finishPin(plan.dir, plan.before, pin) : await finishLogin(plan.dir, name);
         }
         if (this.state !== "waiting") return;
         if (!saved) throw new Error("No login after 10 minutes");
         this.state = "done";
         cx.notify();
-        notify({ title: `Saved Claude account "${name}"`, body: saved.email, level: "success" });
-        await cleanupLogin(dir).catch(() => {});
+        if (pin) {
+          openPinned(name, folder);
+          notify({ title: `Claude tabs can run as "${name}"`, body: pin, level: "success" });
+        } else {
+          notify({ title: `Saved Claude account "${name}"`, body: saved.email, level: "success" });
+          await cleanupLogin(plan.dir).catch(() => {});
+        }
         await cx.sleep(1200);
         closeOverlay(props()?.overlay);
       } catch (e) {
@@ -61,17 +81,21 @@ export class Login {
     const p = props() ?? {};
     const stop = (_e, cx) => cx.stop_propagation();
     const waiting = this.state === "waiting";
+    const note = p.pin
+      ? waiting
+        ? `Log in as ${p.pin} in the new tab (it opens the browser). This account's tabs keep this login; the others stay as they are.`
+        : "Opening a Claude tab as this account."
+      : waiting
+        ? "Finish the login in the new tab (it opens the browser). It's saved here as soon as it's done; your current login stays as it is."
+        : "Saved.";
     return v_flex().size_full().p(14).gap(8).bg(t.popover).text_color(t.foreground)
       .child(h_flex().gap(8).items_center()
         .child(waiting
           ? svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900)
           : svg(`mods/workspace-chrome/${this.error ? "x" : "circle-check"}.svg`).size(14).text_color(this.error ? t.blocked : t.done))
-        .child(div().flex_1().text_size(13.5).font_semibold().child(`Logging in "${p.name ?? ""}"`))
+        .child(div().flex_1().text_size(13.5).font_semibold().child(p.pin ? `Logging in "${p.name ?? ""}" for its own tabs` : `Logging in "${p.name ?? ""}"`))
         .child(div().id("login-close").px(6).text_size(11.5).text_color(t.dim).cursor_pointer()
           .on_mouse_down("left", stop).on_click((_e, cx) => this.cancel(cx)).child(waiting ? "Cancel" : "Close")))
-      .child(div().text_size(11.5).text_color(this.error ? t.blocked : t.muted).child(
-        this.error ?? (waiting
-          ? "Finish the login in the new tab (it opens the browser). It's saved here as soon as it's done; your current login stays as it is."
-          : "Saved.")));
+      .child(div().text_size(11.5).text_color(this.error ? t.blocked : t.muted).child(this.error ?? note));
   }
 }

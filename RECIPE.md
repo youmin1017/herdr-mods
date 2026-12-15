@@ -4,8 +4,9 @@ Herdr's default window with a Claude account chip at the right end of the tab ba
 just left of the window buttons. It names the account Claude Code is logged in as;
 clicking it lists the saved accounts, and picking one switches Claude Code to it.
 Running Claude sessions pick up the new account on their next request; restarting
-them with `--resume` is optional. Plan usage shows on the chip, in the menu and in a
-Usage panel beside the menu.
+them with `--resume` is optional. A tab can also be pinned to an account: its Claude
+keeps that account whatever the chip switches to. Plan usage shows on the chip, in
+the menu and in a Usage panel beside the menu.
 
 ![Claude account switcher](preview.png)
 
@@ -32,6 +33,8 @@ Usage panel beside the menu.
   else "Claude"), the account's 5-hour usage as `13%` (11px; dim, `working` from 70%,
   `blocked` from 90%), truncated at 220px, and a 12px chevron-down in dim. Hover: hover
   background, foreground text.
+- A tab whose Claude is pinned to an account shows that account's name after its
+  label (11px, dim).
 - Clicking it opens a frameless 648px popup like a popover anchored bottom right: its
   top 4px under the chip, its right edge on the chip's (clamped into the window),
   its content right-aligned: the Usage panel (340px) and, 8px to its right, the menu
@@ -41,7 +44,9 @@ Usage panel beside the menu.
   - One 40px row per saved profile: a 14px check in `done` on the current account,
     the name (12.8px, medium) over the email (11px, muted), and on the right
     `5h 8%  wk 94%` (10.5px, colored like the chip; "…" while loading, "usage n/a"
-    on error, "rate limited" while backing off). The keyboard row is `selected`, hover is `hover`.
+    on error, "rate limited" while backing off), then a 22px button with a 13px
+    `terminal` icon (dim; hover: `raised` background, foreground; tooltip "New Claude
+    tab as <name>"). The keyboard row is `selected`, hover is `hover`.
   - "After switching" and a three-part segmented control: No restart (default),
     Restart this, Restart all; one line of explanation under it.
   - "After a reboot" and Ask (default) / Auto-resume / Off, the same kind of
@@ -71,6 +76,9 @@ Usage panel beside the menu.
   (Auto-resume)", Skip and "Resume N". Enter resumes, Esc closes for now.
 - "Log in new account" opens a 440x150 window: a spinner, "Logging in "<name>"", a
   line saying to finish in the new tab, and Cancel; a check and "Saved." when done.
+  A row's terminal button on an account whose own folder isn't logged in yet opens
+  the same window as "Logging in "<name>" for its own tabs", asking to log in as its
+  email; "Opening a Claude tab as this account." when done.
 - "Manage accounts…" (and the palette's "Claude: Switch account") opens a 560x520
   modal dialog: the logged-in account, the profile list with an "Active" pill, the
   three resume options as radio rows with details (terminal, space / tab, session
@@ -102,6 +110,43 @@ Usage panel beside the menu.
   `CLAUDE_CONFIG_DIR`, an invalid token written under a running Claude gave
   "Login expired" on the next prompt, and another account's valid token then made
   the same process answer again.
+- **Pinned tabs.** A row's terminal button opens a tab (focused, in the focused
+  pane's folder) running `claude` with `CLAUDE_CONFIG_DIR` set to the account's own
+  folder, `~/.ai-accounts/claude/<name>/config` (`env CLAUDE_CONFIG_DIR=… claude`; on
+  Windows `powershell.exe -NoProfile -Command "$env:CLAUDE_CONFIG_DIR = '…'; claude"`).
+  The folder:
+  - logs in on its own (`claude auth login` there, in a tab the login window watches
+    every 2s), so it has its own refresh token: a copy of the saved one would be
+    rotated away under one of the two. The login must be the profile's email, else
+    the window shows "Logged in as …; this account is …". It counts as logged in when
+    its `.credentials.json` has a token and its `.claude.json`'s `oauthAccount` is the
+    profile's email; the menu checks that when it opens, so then the tab opens at once.
+  - keeps its own `.credentials.json`, `.claude.json`, `sessions/`, `backups/` and the
+    organization's `remote-settings.json*` and `policy-limits.json*`. Its `.claude.json`
+    starts as `~/.claude.json`'s `hasCompletedOnboarding`, `lastOnboardingVersion`,
+    `theme`, `editorMode`, `mcpServers`, `projects` and `githubRepoPaths`; its
+    `oauthAccount` is dropped before each login, so only the new one counts.
+  - links every other entry of `~/.claude` (settings.json, plugins, skills, projects,
+    history…): `ls -A` then one `ln -s` on Linux; on Windows `mklink /J` for folders and
+    `mklink` for files. Made before the login, and again each time the menu opens for
+    the logged-in folders (ones already there stay). Claude Code writes settings.json
+    through the link.
+- `findClaudes()` tells a pinned Claude by where its `sessions/<pid>.json` is
+  (`~/.claude/sessions`, else an account folder named in `accounts.json`) and records
+  its `account`. It writes shared `"claude-account.pinned"` (`{ home, terminals: {
+  <terminal>: <name> | null } }`, every Claude found) when that changed; the tab bar runs it every 30s, also with
+  After a reboot Off.
+- A switch never restarts a pinned Claude: Restart this / Restart all and the dialog
+  leave them out. Restarting or resuming one after a reboot keeps its account: in a
+  new tab with the same argv form, or typed into a shell as `env
+  CLAUDE_CONFIG_DIR='…' claude …` (pwsh: `$env:CLAUDE_CONFIG_DIR = '…'; claude …;
+  Remove-Item Env:CLAUDE_CONFIG_DIR`; cmd: `set "CLAUDE_CONFIG_DIR=…" && claude … & set
+  "CLAUDE_CONFIG_DIR="`; nu: `with-env { CLAUDE_CONFIG_DIR: "…" } { claude … }`).
+- A tab's account (agent panes only): shared `"claude-account.pinned"` when its
+  `home` is this one and it lists the terminal, else `accountOf` on the terminal's
+  argv (`terminals()`), for a Claude started since the last scan.
+- Removing an account deletes its folder; on Windows the links in it go first
+  (`rmdir` / `del`).
 - Profiles are kept by `core/accounts.js` in `~/.ai-accounts`: `accounts.json`
   (`{ claude: { <name>: { email, org } } }`, which the mods read directly),
   `claude/<name>/credentials.json` (`{ claudeAiOauth }`) and `claude/<name>/account.json`
@@ -131,7 +176,8 @@ Usage panel beside the menu.
   <access token>` and `anthropic-beta: oauth-2025-04-20`. Its `limits` list
   (`kind` session / weekly_all / weekly_opus / weekly_sonnet, `percent`,
   `resets_at`) is used, else `five_hour` / `seven_day` `utilization`. The logged-in
-  account's token comes from `~/.claude/.credentials.json`, the others' from
+  account's token comes from `~/.claude/.credentials.json`, the others' from their
+  own folder's `.credentials.json` when it's unexpired and its email matches, else
   `~/.ai-accounts/claude/<name>/credentials.json`; expired tokens are reported,
   never refreshed. All views share the cache in shared `"claude-account.usage"`
   (`{ [email]: { limits, at, error?, stale?, retryAt? } }`): an entry is refetched
@@ -203,13 +249,17 @@ Usage panel beside the menu.
   lines, kept flags, `planKeep`, `settle`, JSON style; no `herdr` import, so
   `node --test` runs it), `sessions.js` (`findClaudes`, `restartIn`, `keep`,
   `decide`) and `accounts.js` (`profiles`, `saveLive`, `useProfile`,
-  `removeProfile`, the login steps). `tab-plus/core/` holds copies of `logic.js`
+  `removeProfile`, the login steps, and for pinned tabs `pinReady`, `preparePin`,
+  `finishPin`, `openPinned`, `relink`). `logic.js` also builds the pinned argv and
+  shell lines (`accountArgv`, `accountLine`) and decides what's linked and seeded
+  (`linkedEntries`, `seedConfig`). `tab-plus/core/` holds copies of `logic.js`
   and `sessions.js`; `test/copies.test.mjs` fails when they differ.
 - `herdr` functions: `exec`, `hc`, `terminals`, `focused`, `agents`, `openOverlay`,
   `closeOverlay`, `notify`, `run`, `shared`, `setShared`, `readTextFile`,
   `writeTextFile`, `home`, `spaces`, `checking`.
-- Programs: `hc`, `claude`; `ps` and `chmod`/`rm` on Linux, `powershell.exe`,
-  `tasklist.exe` and `cmd.exe` on Windows.
+- Programs: `hc`, `claude`; `ps`, `chmod`, `rm`, `ls` and `ln` on Linux,
+  `powershell.exe`, `tasklist.exe` and `cmd.exe` (`rmdir`, `dir`, `mklink`, `del`) on
+  Windows.
 
 ## Watch out
 
@@ -243,6 +293,13 @@ Usage panel beside the menu.
 - A Claude waiting on its folder-trust prompt has no `~/.claude/sessions/<pid>.json`
   yet, so it isn't found until that's answered.
 - Only this machine's Claude sessions are found.
+- A pinned account's folder must log in itself. Copying a saved token in shares one
+  refresh-token chain between two places, and the first refresh logs the other out.
+- Windows file links need Developer Mode: without it settings.json and the other
+  files aren't shared with pinned tabs (folders are, as junctions).
+- A pinned folder's `.claude.json` is seeded once: MCP servers added to
+  `~/.claude.json` later don't reach it. An entry a pinned Claude creates in its folder
+  before `~/.claude` has it stays its own.
 - In Herdr's WSL mode `exec`, `hc`, `home()`, the files and the terminals are all in
   the distro; only `appHome()` stays on Windows, and nothing here needs it.
 - The usage endpoint is undocumented and rate limited (it answered 429 after a few
@@ -258,6 +315,10 @@ Usage panel beside the menu.
 - Opening `nvim -c "set title" README.md` in a new tab adds a "README.md · <folder>"
   row under Editors within a second; clicking it focuses that pane.
 - The chip shows the current saved profile name next to the window buttons.
+- The terminal button on an account not logged in for its own tabs opens the login
+  window and a `claude auth login` tab; after logging in as its email a Claude tab
+  opens with the account's name on it, and `/status` there shows that email while
+  the chip shows another. Switching with Restart all leaves it running.
 - The chip shows a percent and the Usage panel beside the menu shows a bar per limit for each
   account with a valid token, matching Claude Code's `/usage`.
 - `~/.ai-accounts/herdr-claude-sessions.json` lists every Claude running in a herdr

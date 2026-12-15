@@ -1,9 +1,9 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, checking, home } from "herdr";
+import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings, checking, home } from "herdr";
 import { loadClaudeAccount, claudeChip } from "./claude-chip.js";
 import { keepClaudes } from "./keep-claude.js";
-import { folderLabel } from "./core/logic.js";
+import { folderLabel, accountOf } from "./core/logic.js";
 
 // Full-color logos in place of the program table's one-color glyph, by its key.
 // A copy of the editors mod's devicon logo (test/copies.test.mjs keeps them the same).
@@ -36,6 +36,17 @@ function label(tab, lead) {
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
   return (tab.name === prog || !tab.named) && telling ? live : base;
+}
+
+// The account a tab's Claude is pinned to (claude-account's menu opens these): the
+// last scan's when it has seen this Claude (also one resumed by typing into a shell),
+// else, for one started since, from its terminal's command line.
+function pinnedAccount(lead) {
+  if (!lead?.terminal || !lead.program?.agent) return null;
+  const scan = shared("claude-account.pinned");
+  const seen = scan?.home === home() ? scan.terminals ?? {} : {};
+  if (lead.terminal in seen) return seen[lead.terminal];
+  return accountOf(terminals().find((x) => x.address === lead.terminal)?.argv?.join(" "));
 }
 
 export default class Tabs extends View {
@@ -123,6 +134,7 @@ export default class Tabs extends View {
       const lead = panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
+      const account = pinnedAccount(lead);
       return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
@@ -138,6 +150,7 @@ export default class Tabs extends View {
         .when(Boolean(LOGOS[program?.key]), el => el.child(image(LOGOS[program.key]).size(14)))
         .when(!LOGOS[program?.key] && Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
+        .when(Boolean(account), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(account)))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));

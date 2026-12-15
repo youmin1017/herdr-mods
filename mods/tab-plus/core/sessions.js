@@ -3,15 +3,16 @@
 // Windows, Linux and Herdr's WSL mode (where exec, home() and the terminals are
 // in the distro). The decisions are in logic.js; this file does the I/O.
 //
-// A terminal is matched to its session through ~/.claude/sessions/<pid>.json
-// (written by Claude Code): that pid's parent chain reaches the terminal's process.
+// A terminal is matched to its session through ~/.claude/sessions/<pid>.json, or
+// the same file in a pinned account's folder (written by Claude Code): that pid's
+// parent chain reaches the terminal's process.
 //
 // tab-plus keeps a copy of this file; test/copies.test.mjs checks it's the same.
 
-import { exec, hc, home, readTextFile, writeTextFile, terminals, run, setShared } from "herdr";
+import { exec, hc, home, readTextFile, writeTextFile, terminals, run, shared, setShared } from "herdr";
 import {
   parsePs, parseWinProcs, isClaude, terminalOf, claudeRecord, typeIntoShell,
-  resumeArgv, planKeep, settle, formatLike, SHELLS,
+  resumeArgv, planKeep, settle, formatLike, SHELLS, stem, accountDir, accountArgv, accountLine,
 } from "./logic.js";
 
 export const isWindows = () => !home().startsWith("/");
@@ -78,34 +79,55 @@ async function liveAddresses() {
   return (await hcJson(["ls"])).terminals.filter((t) => t.state === "live").map((t) => t.address);
 }
 
+/** Shared "claude-account.pinned": {home, terminals: {<terminal>: <account> | null}},
+ *  each running Claude's account as last found (null: not pinned), for the tab bar. */
+export const PINNED_KEY = "claude-account.pinned";
+
+/** A Claude's sessions/<pid>.json and the account it's pinned to: in ~/.claude, else
+ *  in the account folder it runs in. */
+async function sessionOf(pid) {
+  const own = (await readJsonText(join(home(), ".claude", "sessions", `${pid}.json`))).value;
+  if (own) return { session: own, account: null };
+  const names = Object.keys((await readJsonText(join(home(), ".ai-accounts", "accounts.json"))).value?.claude ?? {});
+  for (const name of names) {
+    const { value } = await readJsonText(join(accountDir(home(), name), "sessions", `${pid}.json`));
+    if (value) return { session: value, account: name };
+  }
+  return { session: null, account: null };
+}
+
 /** Interactive Claude Code sessions running in herdr terminals:
- *  [{terminal, pid, session, cwd, title, shell, space, flags}]. */
+ *  [{terminal, pid, session, cwd, title, shell, space, flags, account}]. Also updates
+ *  shared PINNED_KEY. */
 export async function findClaudes() {
   const procs = await processes();
   const claudes = procs.filter(isClaude);
-  if (!claudes.length) return [];
-  const terms = await herdrTerminals();
+  const terms = claudes.length ? await herdrTerminals() : [];
   const win = isWindows();
-  const found = await Promise.all(claudes.map(async (p) => {
+  const found = (await Promise.all(claudes.map(async (p) => {
     const term = terminalOf(procs, p.pid, terms);
     if (!term) return null;
-    const { value } = await readJsonText(join(home(), ".claude", "sessions", `${p.pid}.json`));
-    return claudeRecord(p, value, term, win);
-  }));
-  return found.filter(Boolean);
+    const { session, account } = await sessionOf(p.pid);
+    return claudeRecord(p, session, term, win, account);
+  }))).filter(Boolean);
+  const pinned = { home: home(), terminals: Object.fromEntries(found.map((c) => [c.terminal, c.account])) };
+  if (JSON.stringify(shared(PINNED_KEY)) !== JSON.stringify(pinned)) setShared(PINNED_KEY, pinned);
+  return found;
 }
 
-/** Starts `claude <kept flags> --resume <session>`: typed into the terminal's shell,
- *  or else in a new tab of its space, in the session's folder. */
-async function startResumed(c, inShell) {
+/** Starts `claude <kept flags> --resume <session>` (as its pinned account, if any):
+ *  typed into the terminal's `shell`, or with none in a new tab of its space, in the
+ *  session's folder. */
+async function startResumed(c, shell) {
   const argv = resumeArgv(c);
-  if (inShell) {
-    const r = await hc(["send", c.terminal, argv.join(" ")]);
+  const dir = c.account ? accountDir(home(), c.account) : null;
+  if (shell) {
+    const r = await hc(["send", c.terminal, accountLine(argv, dir, shell)]);
     if (r.code !== 0) throw new Error(`${c.terminal}: hc send failed: ${(r.stderr || r.stdout).trim()}`);
     return { terminal: c.terminal, session: c.session, argv, how: "send" };
   }
   if (!c.space) throw new Error(`${c.terminal}: no space to open a tab in`);
-  run("tab.new", { space: c.space, folder: c.cwd, argv, focus: false });
+  run("tab.new", { space: c.space, folder: c.cwd, argv: accountArgv(argv, dir, isWindows()), focus: false });
   return { terminal: c.terminal, session: c.session, argv, how: "tab" };
 }
 
@@ -129,13 +151,13 @@ export async function restartIn(terminal, sleep) {
   // Claude as the terminal's own program closed its pane on exit: a new tab then.
   const inShell = SHELLS.has(c.shell);
   if (inShell) await sleep(500); // let the shell draw its prompt
-  return startResumed(c, inShell);
+  return startResumed(c, inShell ? c.shell : null);
 }
 
 async function resumeLost(c, running, live) {
   try {
     const t = live.includes(c.terminal) ? await hcJson(["get", c.terminal]) : null;
-    return await startResumed(c, typeIntoShell(c, t, running));
+    return await startResumed(c, typeIntoShell(c, t, running) ? stem(t.argv?.[0]) : null);
   } catch (e) {
     return { terminal: c.terminal, session: c.session, error: message(e) };
   }

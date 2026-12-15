@@ -55,7 +55,9 @@ sync.sh / sync.ps1           copy between this repo and the Herdr app home
 - Tokens only ever go to `api.anthropic.com`. The usage cache in shared state holds
   percents and reset times, never tokens.
 - Shared state keys are prefixed `claude-account.` (e.g. `.restart`, `.keep`,
-  `.usage`, `.usage.shown`, `.current`).
+  `.usage`, `.usage.shown`, `.current`, `.pinned`).
+- A pinned account's folder (`~/.ai-accounts/claude/<name>/config`) logs in on its
+  own; never copy a saved token into it (refresh tokens rotate).
 - Don't commit files Herdr writes itself: `gpui-kit.d.ts`, `jsconfig.json`, `*.error`.
 
 ## Workflow

@@ -45,10 +45,12 @@ export async function switchTo(name) {
   try { return await useProfile(name); } catch (e) { throw new Error(`Switch failed: ${e.message}`); }
 }
 
-/** Which running Claudes a mode restarts: "this" (the one in `origin`), "all", "none". */
+/** Which running Claudes a mode restarts: "this" (the one in `origin`), "all", "none".
+ *  Ones pinned to an account keep it, so a switch leaves them alone. */
 export function pickTargets(claudes, mode, origin) {
-  if (mode === "all") return claudes;
-  if (mode === "this") return claudes.filter((c) => c.terminal === origin);
+  const following = claudes.filter((c) => !c.account);
+  if (mode === "all") return following;
+  if (mode === "this") return following.filter((c) => c.terminal === origin);
   return [];
 }
 

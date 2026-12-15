@@ -109,8 +109,9 @@ export function terminalOf(procs, pid, terms) {
   return null;
 }
 
-/** One running Claude: its process, its ~/.claude/sessions/<pid>.json and its terminal. */
-export function claudeRecord(proc, session, term, windows) {
+/** One running Claude: its process, its sessions/<pid>.json, its terminal, and the
+ *  account it's pinned to (the account folder that file was in), or null. */
+export function claudeRecord(proc, session, term, windows, account = null) {
   if (!session || session.kind !== "interactive" || !session.sessionId || !term) return null;
   return {
     terminal: term.address,
@@ -121,7 +122,59 @@ export function claudeRecord(proc, session, term, windows) {
     shell: stem(term.argv?.[0]),
     space: term.labels?.["herdr.space"] ?? null,
     flags: keptFlags(tokenize(proc.cmd, windows)),
+    account,
   };
+}
+
+// ---- pinned accounts ---------------------------------------------------------
+// A Claude pinned to a saved account runs with CLAUDE_CONFIG_DIR set to that
+// account's folder: its own login, .claude.json and sessions/, and links to
+// ~/.claude for everything else.
+
+/** The folder a pinned account's Claudes run in. */
+export const accountDir = (home, name) => `${home}/.ai-accounts/claude/${name}/config`;
+
+/** The account a command line pins Claude to (CLAUDE_CONFIG_DIR set to an account
+ *  folder), or null. */
+export function accountOf(cmd) {
+  const m = /CLAUDE_CONFIG_DIR[^;]*?[\\/]\.ai-accounts[\\/]claude[\\/]([A-Za-z0-9_-]{1,32})[\\/]config(?![\\/\w])/.exec(String(cmd ?? ""));
+  return m ? m[1] : null;
+}
+
+// Not linked from ~/.claude into an account folder: its own login and config, its
+// running sessions (how a Claude's account is told), its config backups, and what
+// an organization sets (managed settings, policy limits).
+const OWN = /^(\.credentials\.json|\.claude\.json|sessions|backups|remote-settings\.json.*|policy-limits\.json.*)$/;
+
+/** Which of ~/.claude's entries an account folder links to. */
+export const linkedEntries = (names) => names.map((n) => n.trim()).filter((n) => n && n !== "." && n !== ".." && !OWN.test(n));
+
+// Copied from ~/.claude.json when an account folder is made, so its Claude skips
+// onboarding and has the same MCP servers and project trust. The rest (feature
+// flags, usage caches) belongs to the account.
+const SEED_KEYS = ["hasCompletedOnboarding", "lastOnboardingVersion", "theme", "editorMode", "mcpServers", "projects", "githubRepoPaths"];
+
+export const seedConfig = (config) => Object.fromEntries(SEED_KEYS.filter((k) => config?.[k] !== undefined).map((k) => [k, config[k]]));
+
+const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+/** A new tab's argv running `argv` with CLAUDE_CONFIG_DIR set to `dir` (none: as is). */
+export function accountArgv(argv, dir, windows) {
+  if (!dir) return argv;
+  return windows
+    ? ["powershell.exe", "-NoProfile", "-Command", `$env:CLAUDE_CONFIG_DIR = ${psQuote(dir)}; ${argv.join(" ")}`]
+    : ["env", `CLAUDE_CONFIG_DIR=${dir}`, ...argv];
+}
+
+/** The line typed into `shell` to run `argv` with CLAUDE_CONFIG_DIR set to `dir`,
+ *  without leaving it set in that shell. */
+export function accountLine(argv, dir, shell) {
+  const cmd = argv.join(" ");
+  if (!dir) return cmd;
+  if (shell === "pwsh" || shell === "powershell") return `$env:CLAUDE_CONFIG_DIR = ${psQuote(dir)}; ${cmd}; Remove-Item Env:CLAUDE_CONFIG_DIR`;
+  if (shell === "cmd") return `set "CLAUDE_CONFIG_DIR=${dir}" && ${cmd} & set "CLAUDE_CONFIG_DIR="`;
+  if (shell === "nu") return `with-env { CLAUDE_CONFIG_DIR: ${JSON.stringify(dir)} } { ${cmd} }`;
+  return `env CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' ${cmd}`;
 }
 
 export function sameDir(a, b) {

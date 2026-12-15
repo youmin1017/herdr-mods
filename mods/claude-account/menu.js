@@ -2,6 +2,8 @@
 // switch runs in the "run" window and this menu closes at once. The Usage panel sits
 // on its left ("Hide usage" or its x turns it off). The chip opens the popup
 // frameless and wide enough for both, so each card draws its own frame.
+// Each row's terminal button opens a Claude tab pinned to that account instead
+// (login.js logs its own folder in first if needed).
 // Up/Down picks, Enter switches, Esc closes.
 
 import { div, svg } from "gpui-kit";
@@ -9,6 +11,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, focused, run, shared, setShared, checking, home } from "herdr";
 import { liveAccount, loadProfiles, profileOfLive, keepMode, KEEP_KEY } from "./lib.js";
 import { keep as saveSessions, SAVED_KEY } from "./core/sessions.js";
+import { pinReady, openPinned, relink } from "./core/accounts.js";
 import { refreshUsage, cachedUsage, usageBadge, usagePanel, usageShown, SHOWN_KEY } from "./usage.js";
 
 const ICON = (n) => `mods/workspace-chrome/${n}.svg`;
@@ -31,7 +34,9 @@ export class Menu {
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.origin = props()?.origin ?? focused()?.terminal ?? null;
+    this.folder = focused()?.cwd ?? null;
     this.profiles = [];
+    this.ready = {}; // name -> its own folder is logged in (a pinned tab opens at once)
     this.live = null;
     this.at = 0;
     this.loading = true;
@@ -49,11 +54,15 @@ export class Menu {
         this.live = live;
         const current = profileOfLive(profiles, live);
         this.at = Math.max(0, profiles.findIndex((p) => p !== current));
+        const ready = await Promise.all(profiles.map((p) => pinReady(p.name, p.email).catch(() => false)));
+        this.ready = Object.fromEntries(profiles.map((p, i) => [p.name, ready[i]]));
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
       this.loading = false;
       cx.notify();
+      // What ~/.claude gained since gets linked into the logged-in account folders.
+      await Promise.all(this.profiles.filter((p) => this.ready[p.name]).map((p) => relink(p.name).catch(() => {})));
       // Cached usage shows at once; only stale entries are fetched.
       await this.refresh(cx, false);
     });
@@ -82,6 +91,21 @@ export class Menu {
       width: 440,
       height: 190,
       props: { view: "run", profile: p.name, mode: this.mode(), origin: this.origin },
+    });
+  }
+
+  /** A new Claude tab as `p`, whatever the live login is. Its own folder logs in first
+   *  when it hasn't yet (the login window, which survives this popup closing). */
+  pin(p) {
+    closeOverlay(props()?.overlay);
+    if (this.ready[p.name]) return openPinned(p.name, this.folder);
+    openOverlay({
+      mod: "claude-account",
+      kind: "window",
+      key: "claude-account-login",
+      width: 440,
+      height: 150,
+      props: { view: "login", name: p.name, pin: p.email, folder: this.folder },
     });
   }
 
@@ -160,7 +184,13 @@ export class Menu {
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(12.8).font_medium().text_color(t.foreground).truncate().child(p.name))
           .child(div().text_size(11).text_color(t.muted).truncate().child(p.email ?? "")))
-        .child(usageBadge(t, cachedUsage(p)));
+        .child(usageBadge(t, cachedUsage(p)))
+        .child(h_flex().id(`pin-${p.name}`).size(22).flex_none().items_center().justify_center().rounded(5)
+          .text_color(t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
+          .tooltip(`New Claude tab as ${p.name}`)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); this.pin(p); })
+          .child(svg(ICON("terminal")).size(13)));
     };
 
     const segment = (key, now) => ([id, label]) =>

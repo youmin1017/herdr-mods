@@ -9,6 +9,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { home, readTextFile, shared, setShared } from "herdr";
+import { accountDir, sameEmail } from "./core/logic.js";
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 export const CACHE_KEY = "claude-account.usage";
@@ -49,11 +50,20 @@ async function fetchLimits(token) {
 }
 
 /** The access token for a profile: the live file for the logged-in account (Claude keeps
- *  it fresh), the saved copy in ~/.ai-accounts/claude for the others. */
+ *  it fresh); for the others their own folder's when pinned tabs keep it fresh, else
+ *  the saved copy in ~/.ai-accounts/claude. */
 async function tokenFor(profile, isLive) {
-  const path = isLive ? `${home()}/.claude/.credentials.json` : `${home()}/.ai-accounts/claude/${profile.name}/credentials.json`;
-  const o = (await readJson(path))?.claudeAiOauth;
-  if (!o?.accessToken) throw new Error(isLive ? "No credentials file" : "No stored token");
+  if (isLive) return usable((await readJson(`${home()}/.claude/.credentials.json`))?.claudeAiOauth, "No credentials file");
+  const dir = accountDir(home(), profile.name);
+  const own = (await readJson(`${dir}/.credentials.json`))?.claudeAiOauth;
+  if (own?.accessToken && !(own.expiresAt < Date.now()) && sameEmail((await readJson(`${dir}/.claude.json`))?.oauthAccount?.emailAddress, profile.email)) {
+    return own.accessToken;
+  }
+  return usable((await readJson(`${home()}/.ai-accounts/claude/${profile.name}/credentials.json`))?.claudeAiOauth, "No stored token");
+}
+
+function usable(o, missing) {
+  if (!o?.accessToken) throw new Error(missing);
   if (o.expiresAt && o.expiresAt < Date.now()) throw new Error("Token expired; switch to this account to refresh it");
   return o.accessToken;
 }

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   stem, tokenize, keptFlags, parsePs, parseWinProcs, isClaude, terminalOf, claudeRecord,
   typeIntoShell, resumeArgv, planKeep, settle, formatLike, sameDir, folderLabel,
+  accountDir, accountOf, linkedEntries, seedConfig, accountArgv, accountLine,
 } from "../mods/claude-account/core/logic.js";
 
 test("stem", () => {
@@ -67,8 +68,9 @@ test("terminalOf walks up the parent chain", () => {
 test("claudeRecord", () => {
   const s = { kind: "interactive", sessionId: "abc", cwd: "/home/u/p", name: "fix-bug" };
   assert.deepEqual(claudeRecord(procs[3], s, terms[0], false), {
-    terminal: "t2", pid: 400, session: "abc", cwd: "/home/u/p", title: "fix-bug", shell: "sh", space: "sp1", flags: ["--model", "opus"],
+    terminal: "t2", pid: 400, session: "abc", cwd: "/home/u/p", title: "fix-bug", shell: "sh", space: "sp1", flags: ["--model", "opus"], account: null,
   });
+  assert.equal(claudeRecord(procs[3], s, terms[0], false, "work").account, "work");
   assert.equal(claudeRecord(procs[3], { ...s, kind: "sdk" }, terms[0], false), null);
   assert.equal(claudeRecord(procs[3], null, terms[0], false), null);
   assert.equal(claudeRecord(procs[3], s, null, false), null);
@@ -136,4 +138,40 @@ test("folderLabel", () => {
   assert.equal(folderLabel("C:\\Users\\u\\code\\x", "C:\\Users\\u"), "x");
   assert.equal(folderLabel("/", "/home/u"), "/");
   assert.equal(folderLabel(null, "/home/u"), null);
+});
+
+test("accountOf: the account a command line pins Claude to", () => {
+  const dir = accountDir("/home/u", "work");
+  assert.equal(dir, "/home/u/.ai-accounts/claude/work/config");
+  assert.equal(accountOf(accountArgv(["claude"], dir, false).join(" ")), "work");
+  assert.equal(accountOf(accountArgv(["claude"], accountDir("C:\\Users\\Jo Smith", "a_1"), true).join(" ")), "a_1");
+  assert.equal(accountOf(accountLine(["claude", "--resume", "x"], dir, "nu")), "work");
+  assert.equal(accountOf("nvim /home/u/.ai-accounts/claude/work/config/settings.json"), null); // no CLAUDE_CONFIG_DIR
+  assert.equal(accountOf("env CLAUDE_CONFIG_DIR=/home/u/.ai-accounts/claude/work/config/x claude"), null); // deeper folder
+  assert.equal(accountOf(undefined), null);
+});
+
+test("linkedEntries leaves out the account's own login, sessions and org settings", () => {
+  assert.deepEqual(linkedEntries([
+    "settings.json", ".credentials.json", "sessions", "projects", "backups", "remote-settings.json",
+    "remote-settings.json.synced-at", "policy-limits.json.stamp.json", "plugins\r", "", ".", "..", ".claude.json",
+  ]), ["settings.json", "projects", "plugins"]);
+});
+
+test("seedConfig keeps onboarding, MCP servers and projects, not the login or caches", () => {
+  const c = { hasCompletedOnboarding: true, mcpServers: { a: {} }, projects: { "/p": {} }, oauthAccount: { emailAddress: "x" }, cachedFeatureFlags: {}, userID: "u" };
+  assert.deepEqual(seedConfig(c), { hasCompletedOnboarding: true, mcpServers: { a: {} }, projects: { "/p": {} } });
+  assert.deepEqual(seedConfig(null), {});
+});
+
+test("accountArgv and accountLine set CLAUDE_CONFIG_DIR per shell", () => {
+  const argv = ["claude", "--resume", "abc"];
+  assert.deepEqual(accountArgv(argv, null, false), argv);
+  assert.deepEqual(accountArgv(argv, "/h/d", false), ["env", "CLAUDE_CONFIG_DIR=/h/d", "claude", "--resume", "abc"]);
+  assert.deepEqual(accountArgv(argv, "C:/it's", true), ["powershell.exe", "-NoProfile", "-Command", "$env:CLAUDE_CONFIG_DIR = 'C:/it''s'; claude --resume abc"]);
+  assert.equal(accountLine(argv, null, "zsh"), "claude --resume abc");
+  assert.equal(accountLine(argv, "/h/it's", "zsh"), "env CLAUDE_CONFIG_DIR='/h/it'\\''s' claude --resume abc");
+  assert.equal(accountLine(argv, "C:/d", "pwsh"), "$env:CLAUDE_CONFIG_DIR = 'C:/d'; claude --resume abc; Remove-Item Env:CLAUDE_CONFIG_DIR");
+  assert.equal(accountLine(argv, "C:/d", "cmd"), 'set "CLAUDE_CONFIG_DIR=C:/d" && claude --resume abc & set "CLAUDE_CONFIG_DIR="');
+  assert.equal(accountLine(argv, "/h/d", "nu"), 'with-env { CLAUDE_CONFIG_DIR: "/h/d" } { claude --resume abc }');
 });

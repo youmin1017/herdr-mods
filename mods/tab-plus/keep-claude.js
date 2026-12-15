@@ -8,12 +8,14 @@
 // shared "claude-account.keep" picks what happens after a restart:
 //   "ask" (or unset)  claude-account's "resume" dialog asks which to resume
 //   "auto" (or true)  Auto-resume: resume them all without asking
-//   "off" (or false)  nothing; no snapshots either
+//   "off" (or false)  nothing; no snapshots either (only the scan below)
 // shared "claude-account.resume.deciding" (a time) is set while that dialog
 // resumes the chosen ones, so a snapshot here doesn't race it.
+// Every run also refreshes shared "claude-account.pinned" (findClaudes), which the
+// tabs read for the account a Claude resumed into a shell is pinned to.
 
 import { notify, shared, openOverlay } from "herdr";
-import { keep } from "./core/sessions.js";
+import { keep, findClaudes } from "./core/sessions.js";
 
 export function keepMode() {
   const v = shared("claude-account.keep");
@@ -29,11 +31,12 @@ let asked = "";
 
 export async function keepClaudes() {
   const mode = keepMode();
-  if (busy || mode === "off") return;
+  if (busy) return;
   const deciding = shared("claude-account.resume.deciding");
   if (typeof deciding === "number" && Date.now() - deciding < 120000) return;
   busy = true;
   try {
+    if (mode === "off") { await findClaudes(); return; }
     const out = await keep({ ask: mode === "ask" });
     if (out.ask.length) {
       const key = out.ask.map((c) => c.session).sort().join(",");

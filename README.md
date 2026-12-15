@@ -1,7 +1,7 @@
 # herdr-mods
 
-Mods for [Herdr](https://herdr.dev). Today: Claude Code account switching, plan
-usage, sessions back after a reboot, folder names on terminal tabs, and an Editors
+Mods for [Herdr](https://herdr.dev). Today: Claude Code account switching (also one
+account per tab), plan usage, sessions back after a reboot, folder names on terminal tabs, and an Editors
 list in the sidebar.
 
 ![herdr-mods](preview.png)
@@ -11,6 +11,9 @@ list in the sidebar.
 - **Account switcher** – a chip in the tab bar shows the logged-in account; click it
   to switch. Running Claude sessions use the new account on their next request, no
   restart needed.
+- **One account per tab** – the `>_` button next to an account opens a Claude tab
+  that stays on that account whatever the chip says. It logs in once in its own
+  folder and shares your settings, plugins, skills and history.
 - **Plan usage** – 5-hour and weekly limits for every saved account, on the chip, in
   the menu and in a Usage panel with reset times.
 - **Sessions survive reboots** – Claude sessions are snapshotted every 30s and
@@ -20,7 +23,7 @@ list in the sidebar.
 - **Add accounts in-app** – save the current login, or log in a new account in a
   throwaway config without touching the current one.
 - **One shared history** – only the login is swapped; every account shares one
-  `~/.claude`.
+  `~/.claude` (pinned tabs through links).
 - **Folder names on tabs** – a tab running Neovim or a shell shows its folder
   (`~` at home) instead of the program name, unless you renamed it.
 - **Editors list** – under Agents in the sidebar, every pane running Neovim, Vim,
@@ -58,7 +61,8 @@ delete `~/.config/herdr-app/mods/claude-account/scripts`.
 ## Use
 
 1. Chip › **Manage accounts…** › **Save current login** or **Log in new account**.
-2. Click the chip and pick an account.
+2. Click the chip and pick an account, or click `>_` beside one for a tab pinned to
+   it (the first time, log in as that account in the tab that opens).
 
 | Menu setting | Options |
 |---|---|
@@ -75,6 +79,7 @@ Usage colors: 70%+ `working`, 90%+ `blocked`.
 | Path | What |
 |---|---|
 | `~/.ai-accounts/claude` | Saved accounts (OAuth tokens, plain files, owner-only on Linux) |
+| `~/.ai-accounts/claude/<name>/config` | A pinned account's own Claude config (`CLAUDE_CONFIG_DIR`), linking the rest of `~/.claude` |
 | `~/.ai-accounts/herdr-claude-sessions.json` | Session snapshot |
 | `~/.claude/.credentials.json`, `~/.claude.json` | Claude Code's login; only the login keys are rewritten |
 
@@ -87,8 +92,11 @@ keeps the last numbers (marked stale) for 10 minutes.
 
 ## Caveats
 
-- All Claude sessions share one credentials file, so they switch together; one
-  account per terminal isn't possible.
+- Switching moves every Claude that isn't pinned, as they share one credentials
+  file. A pinned tab has its own login and `.claude.json` (MCP servers are copied
+  from `~/.claude.json` once, when it's set up).
+- On Windows without Developer Mode, pinned tabs don't share `settings.json` and
+  other files in `~/.claude` (folders are shared).
 - Restarting interrupts a Claude mid-turn, and only flags without paths survive
   (`--model`, `--permission-mode`, …; not `--add-dir`).
 - Sessions are snapshotted only while `main-claude` is the layout, every 30s; a

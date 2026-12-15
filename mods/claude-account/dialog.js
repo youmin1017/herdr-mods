@@ -36,7 +36,7 @@ export class Dialog {
         const [{ profiles }, live, claudes] = await Promise.all([loadProfiles(), liveAccount(), findClaudes()]);
         this.profiles = profiles;
         this.live = live;
-        this.claudes = claudes;
+        this.claudes = claudes.filter((c) => !c.account); // pinned ones don't follow a switch
         const current = profileOfLive(profiles, live);
         const i = profiles.findIndex((p) => p !== current);
         this.at = Math.max(0, Math.min(this.at || (i < 0 ? 0 : i), profiles.length - 1));
