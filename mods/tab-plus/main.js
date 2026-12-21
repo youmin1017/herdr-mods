@@ -3,7 +3,7 @@ import { h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings, checking, home } from "herdr";
 import { loadClaudeAccount, claudeChip } from "./claude-chip.js";
 import { keepClaudes } from "./keep-claude.js";
-import { folderLabel, accountOf } from "./core/logic.js";
+import { folderLabel, accountOf, tabMenuSize } from "./core/logic.js";
 
 // Full-color logos in place of the program table's one-color glyph, by its key.
 // A copy of the editors mod's devicon logo (test/copies.test.mjs keeps them the same).
@@ -63,6 +63,18 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+  }
+
+  // Herdr's tab menu, or for a tab running Claude claude-account's, which adds
+  // "Claude account ›" (move that Claude alone to another account).
+  tabMenu(c, space) {
+    const target = { id: c.id, space: space.id };
+    const tabPanes = panes().filter(p => p.tab === c.id && p.program?.key === "claude" && p.terminal);
+    const claude = tabPanes.find(p => p.focused) ?? tabPanes[0];
+    if (!claude) return openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target } });
+    const account = pinnedAccount(claude);
+    openOverlay({ mod: "claude-account", kind: "popup", frame: "none", ...tabMenuSize(this.claude?.count ?? 0, Boolean(account)),
+      props: { view: "tab", target, terminal: claude.terminal, account } });
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -146,7 +158,7 @@ export default class Tabs extends View {
           if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
           else run("tab.select", { id: c.id });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.tabMenu(c, space); })
         .when(Boolean(LOGOS[program?.key]), el => el.child(image(LOGOS[program.key]).size(14)))
         .when(!LOGOS[program?.key] && Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))

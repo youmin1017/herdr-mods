@@ -132,10 +132,12 @@ async function startResumed(c, shell) {
 }
 
 /** Ends the Claude in `terminal` (Ctrl+C until its process is gone) and starts it again
- *  on the same session. `sleep` is the view's cx.sleep. */
-export async function restartIn(terminal, sleep) {
-  const c = (await findClaudes()).find((x) => x.terminal === terminal);
-  if (!c) throw new Error(`No running Claude in ${terminal}`);
+ *  on the same session: as the account it had, or pinned to `account` when given
+ *  (null: following the live login). `sleep` is the view's cx.sleep. */
+export async function restartIn(terminal, sleep, { account } = {}) {
+  const found = (await findClaudes()).find((x) => x.terminal === terminal);
+  if (!found) throw new Error(`No running Claude in ${terminal}`);
+  const c = account === undefined ? found : { ...found, account };
   // Ctrl+C clears a draft, interrupts a turn, then a second one exits.
   let gone = false;
   for (let round = 0; round < 3 && !gone; round++) {
@@ -151,7 +153,13 @@ export async function restartIn(terminal, sleep) {
   // Claude as the terminal's own program closed its pane on exit: a new tab then.
   const inShell = SHELLS.has(c.shell);
   if (inShell) await sleep(500); // let the shell draw its prompt
-  return startResumed(c, inShell ? c.shell : null);
+  const r = await startResumed(c, inShell ? c.shell : null);
+  // Same terminal: the tab bar shows its account now, not at its next scan.
+  const pinned = shared(PINNED_KEY);
+  if (r.how === "send" && pinned?.home === home() && pinned.terminals?.[terminal] !== c.account) {
+    setShared(PINNED_KEY, { ...pinned, terminals: { ...pinned.terminals, [terminal]: c.account } });
+  }
+  return { ...r, account: c.account };
 }
 
 async function resumeLost(c, running, live) {

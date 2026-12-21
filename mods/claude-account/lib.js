@@ -7,7 +7,7 @@
 import { home, setShared } from "herdr";
 import { NAME_RE, sameEmail } from "./core/logic.js";
 import { readJsonText, findClaudes, restartIn, decide } from "./core/sessions.js";
-import { profiles, saveLive as saveLiveProfile, useProfile } from "./core/accounts.js";
+import { profiles, saveLive as saveLiveProfile, useProfile, pinReady, relink } from "./core/accounts.js";
 
 export { NAME_RE, findClaudes };
 
@@ -75,6 +75,28 @@ export async function performSwitch({ profile, mode, origin }, cx, log) {
   setShared("claude-account.current", { name: profile, email: chosen.email, at: Date.now() });
   for (const c of targets) await restart(c, cx, log);
   return targets.length;
+}
+
+/** Moves the Claude in `terminal` alone to `profile`: restarts it on the same session
+ *  pinned to that account's own folder (which must be logged in already); with
+ *  `profile` null, unpinned, following the live login again. The live login and the
+ *  other Claudes stay as they are. */
+export async function performMove({ profile, terminal }, cx, log) {
+  if (!profile) {
+    log(`${terminal}: stopping Claude…`);
+    const r = await restartIn(terminal, (ms) => cx.sleep(ms), { account: null });
+    log(`${terminal}: ${r.argv.join(" ")}${r.how === "tab" ? " (new tab)" : ""}`);
+    return r;
+  }
+  const { profiles } = await loadProfiles();
+  const p = profiles.find((x) => x.name === profile);
+  if (!p) throw new Error(`No profile named "${profile}"`);
+  if (!(await pinReady(p.name, p.email))) throw new Error(`"${profile}" isn't logged in for its own tabs yet`);
+  await relink(p.name).catch(() => {});
+  log(`${terminal}: stopping Claude…`);
+  const r = await restartIn(terminal, (ms) => cx.sleep(ms), { account: p.name });
+  log(`${terminal}: ${r.argv.join(" ")} as ${p.name}${r.how === "tab" ? " (new tab)" : ""}`);
+  return r;
 }
 
 /** After herdr-core restarted, with "After a reboot" on Ask: resumes the asked

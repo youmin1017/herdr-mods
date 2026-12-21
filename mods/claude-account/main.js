@@ -5,7 +5,9 @@
 //   "login"  a window that waits for "Log in new account" to finish and saves it
 //   "resume" after herdr-core restarted: asks which Claude sessions to resume
 //   "run"   a small window that does the switch (kind: "window", so closing the menu
-//           doesn't cancel it)
+//           doesn't cancel it), or moves one tab's Claude to another account
+//   "tab"   the right-click menu of a tab running Claude (opened by tab-plus): Herdr's
+//           tab items and "Claude account ›" to move that Claude alone
 
 import { View } from "gpui-kit";
 import { props } from "herdr";
@@ -14,8 +16,9 @@ import { Menu } from "./menu.js";
 import { Runner } from "./runner.js";
 import { Resume } from "./resume.js";
 import { Login } from "./login.js";
+import { TabMenu } from "./tabmenu.js";
 
-const VIEWS = { menu: Menu, run: Runner, resume: Resume, login: Login };
+const VIEWS = { menu: Menu, run: Runner, resume: Resume, login: Login, tab: TabMenu };
 
 export default class ClaudeAccount extends View {
   init(p, cx) {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   stem, tokenize, keptFlags, parsePs, parseWinProcs, isClaude, terminalOf, claudeRecord,
   typeIntoShell, resumeArgv, planKeep, settle, formatLike, sameDir, folderLabel,
-  accountDir, accountOf, linkedEntries, seedConfig, accountArgv, accountLine,
+  accountDir, accountOf, linkedEntries, seedConfig, accountArgv, accountLine, canMoveTo, tabMenuSize,
 } from "../mods/claude-account/core/logic.js";
 
 test("stem", () => {
@@ -174,4 +174,23 @@ test("accountArgv and accountLine set CLAUDE_CONFIG_DIR per shell", () => {
   assert.equal(accountLine(argv, "C:/d", "pwsh"), "$env:CLAUDE_CONFIG_DIR = 'C:/d'; claude --resume abc; Remove-Item Env:CLAUDE_CONFIG_DIR");
   assert.equal(accountLine(argv, "C:/d", "cmd"), 'set "CLAUDE_CONFIG_DIR=C:/d" && claude --resume abc & set "CLAUDE_CONFIG_DIR="');
   assert.equal(accountLine(argv, "/h/d", "nu"), 'with-env { CLAUDE_CONFIG_DIR: "/h/d" } { claude --resume abc }');
+});
+
+test("canMoveTo: any account but the one the focused Claude is on", () => {
+  assert.equal(canMoveTo(null, "work", "work"), false);
+  const following = { terminal: "t1", account: null };
+  assert.equal(canMoveTo(following, "work", "work"), false);
+  assert.equal(canMoveTo(following, "personal", "work"), true);
+  assert.equal(canMoveTo(following, "work", null), true);
+  const pinned = { terminal: "t1", account: "personal" };
+  assert.equal(canMoveTo(pinned, "personal", "work"), false);
+  assert.equal(canMoveTo(pinned, "work", "work"), true);
+});
+
+test("tabMenuSize: room for the menu and the flyout beside it", () => {
+  // menu: 2*5 + 4*31 + 9 = 143; flyout: 2*31 + 2*5 + rows*31 (+ 9 + 31 pinned)
+  assert.deepEqual(tabMenuSize(0, false), { width: 424, height: 143 });
+  assert.deepEqual(tabMenuSize(2, false), { width: 424, height: 143 });
+  assert.deepEqual(tabMenuSize(3, false), { width: 424, height: 165 });
+  assert.deepEqual(tabMenuSize(2, true), { width: 424, height: 174 });
 });

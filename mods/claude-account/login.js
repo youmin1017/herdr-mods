@@ -5,16 +5,31 @@
 //
 // With props { name, pin: <email>, folder } it opens a Claude tab pinned to `name`
 // (core/accounts.js): at once when the account's own folder is logged in as that
-// email, else after logging in there first. That folder stays.
+// email, else after logging in there first. That folder stays. With `move: <terminal>`
+// too, it moves that terminal's Claude to `name` (the "run" window) instead of
+// opening a tab.
 //
 // Gives up after 10 minutes.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, theme, notify, run, checking } from "herdr";
+import { props, closeOverlay, openOverlay, theme, notify, run, checking } from "herdr";
 import { loginPlan, prepareLogin, finishLogin, cleanupLogin, pinReady, preparePin, finishPin, openPinned } from "./core/accounts.js";
 
 const WAIT_MS = 10 * 60 * 1000;
+
+/** Once `name`'s folder is logged in: a tab as `name`, or `move`'s Claude moved there. */
+function usePinned(name, folder, move) {
+  if (!move) return openPinned(name, folder);
+  openOverlay({
+    mod: "claude-account",
+    kind: "window",
+    key: "claude-account-run",
+    width: 440,
+    height: 190,
+    props: { view: "run", profile: name, move },
+  });
+}
 
 export class Login {
   init(_props, cx) {
@@ -22,11 +37,11 @@ export class Login {
     this.error = null;
     this.dir = null;
     if (checking()) return;
-    const { name, pin, folder } = props() ?? {};
+    const { name, pin, folder, move } = props() ?? {};
     cx.spawn(async (cx) => {
       try {
         if (pin && await pinReady(name, pin)) {
-          openPinned(name, folder);
+          usePinned(name, folder, move);
           closeOverlay(props()?.overlay);
           return;
         }
@@ -50,7 +65,7 @@ export class Login {
         this.state = "done";
         cx.notify();
         if (pin) {
-          openPinned(name, folder);
+          usePinned(name, folder, move);
           notify({ title: `Claude tabs can run as "${name}"`, body: pin, level: "success" });
         } else {
           notify({ title: `Saved Claude account "${name}"`, body: saved.email, level: "success" });
@@ -84,7 +99,7 @@ export class Login {
     const note = p.pin
       ? waiting
         ? `Log in as ${p.pin} in the new tab (it opens the browser). This account's tabs keep this login; the others stay as they are.`
-        : "Opening a Claude tab as this account."
+        : p.move ? "Moving the Claude to this account." : "Opening a Claude tab as this account."
       : waiting
         ? "Finish the login in the new tab (it opens the browser). It's saved here as soon as it's done; your current login stays as it is."
         : "Saved.";

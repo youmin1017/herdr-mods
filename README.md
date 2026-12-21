@@ -14,6 +14,9 @@ list in the sidebar.
 - **One account per tab** – the `>_` button next to an account opens a Claude tab
   that stays on that account whatever the chip says. It logs in once in its own
   folder and shares your settings, plugins, skills and history.
+- **Move one Claude to another account** – right-click a Claude tab, Claude account ›
+  pick one: just that Claude restarts on the same conversation (`--resume`) as that
+  account, in the same tab; the others keep theirs. "Follow chip" undoes it.
 - **Plan usage** – 5-hour and weekly limits for every saved account, on the chip, in
   the menu and in a Usage panel with reset times.
 - **Sessions survive reboots** – Claude sessions are snapshotted every 30s and

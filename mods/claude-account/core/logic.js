@@ -190,6 +190,28 @@ export function folderLabel(cwd, home) {
   return parts.at(-1) ?? String(cwd);
 }
 
+/** Whether the Claude `here` (findClaudes' record for the focused terminal, or null)
+ *  can move to account `name`: it isn't on it already, pinned there or following the
+ *  live login's profile `liveName`. Moving pins it to `name`. */
+export function canMoveTo(here, name, liveName) {
+  if (!here) return false;
+  return name !== (here.account ?? liveName ?? null);
+}
+
+// The right-click menu of a Claude tab (claude-account's tabmenu.js): the menu card,
+// and beside it the "Claude account" flyout, its first row level with that item.
+// tab-plus opens the popup at tabMenuSize, since a popup's size is fixed when it opens.
+export const TAB_MENU = { row: 31, pad: 5, sep: 9, menuW: 200, subW: 220, gap: 4, claudeAt: 2, items: 4 };
+
+/** The popup's size for `count` saved accounts, the tab's Claude `pinned` or not
+ *  (then the flyout also has "Follow chip"). */
+export function tabMenuSize(count, pinned) {
+  const m = TAB_MENU;
+  const menu = 2 * m.pad + m.items * m.row + m.sep;
+  const sub = m.claudeAt * m.row + 2 * m.pad + Math.max(1, count) * m.row + (pinned ? m.sep + m.row : 0);
+  return { width: m.menuW + m.gap + m.subW, height: Math.max(menu, sub) };
+}
+
 /** `claude <kept flags> --resume <session>`. */
 export const resumeArgv = (c) => ["claude", ...(c.flags ?? []), "--resume", c.session];
 
