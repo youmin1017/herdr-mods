@@ -51,8 +51,8 @@ async function liveUsage(email) {
   return entry;
 }
 
-/** { name, email, at }: the live login and its saved profile name, if any. Also keeps
- *  its usage cache fresh. */
+/** { name, email, count, at }: the live login and its saved profile name, if any, and
+ *  how many accounts are saved. Also keeps its usage cache fresh. */
 export async function loadClaudeAccount() {
   // Forward slashes work on Windows too.
   const email = (await readJson(`${home()}/.claude.json`))?.oauthAccount?.emailAddress ?? null;
@@ -61,7 +61,7 @@ export async function loadClaudeAccount() {
     ? Object.keys(idx).find((n) => idx[n]?.email?.toLowerCase() === email.toLowerCase()) ?? null
     : null;
   if (email) await liveUsage(email).catch(() => null);
-  return { name, email, at: Date.now() };
+  return { name, email, count: Object.keys(idx).length, at: Date.now() };
 }
 
 // Popup width: the menu (300) and the Usage panel on its left (340), 8 apart.

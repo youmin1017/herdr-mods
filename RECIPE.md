@@ -5,7 +5,8 @@ just left of the window buttons. It names the account Claude Code is logged in a
 clicking it lists the saved accounts, and picking one switches Claude Code to it.
 Running Claude sessions pick up the new account on their next request; restarting
 them with `--resume` is optional. A tab can also be pinned to an account: its Claude
-keeps that account whatever the chip switches to. Plan usage shows on the chip, in
+keeps that account whatever the chip switches to. A running Claude can be moved alone
+to another account, in its own tab, on the same conversation. Plan usage shows on the chip, in
 the menu and in a Usage panel beside the menu.
 
 ![Claude account switcher](preview.png)
@@ -70,6 +71,27 @@ the menu and in a Usage panel beside the menu.
   running Claude sessions are stopped with Ctrl+C and resumed. On success a check
   in `done`, a toast, and the window closes after 1.2s; on failure an `x` in
   `blocked`, the error in `blocked`, and a Close button.
+- Right-clicking a tab running Claude (a pane whose program key is `claude`; the
+  focused one when there are several) opens claude-account's tab menu instead of
+  Herdr's: a frameless popup at the pointer holding two cards like the chip's (popover
+  background, 1px border, 8px radius, large shadow). The menu card (200px, 5px padding,
+  12.8px text, 31px rows with a 14px muted icon) has Herdr's items, Rename, New tab,
+  then "Claude account" (the tab's program icon, a dim `chevron-right`), a separator
+  and Close, with their shortcuts on the right (11px, dim) as Herdr's menu shows them.
+  Hovering "Claude account" (or Right / Enter on it) opens the flyout 4px to its right
+  (220px), its first row level with that item: one row per saved account, a `done`
+  check on the one this Claude uses (its pinned account, else the chip's), "chip"
+  (11px, dim) after the chip's account; when pinned, a separator and "Follow chip"
+  with a `pin-off` icon. Hovering another item closes the flyout. Up/Down move, Left
+  goes back, Enter picks, Esc closes; a click beside the cards closes it. Other tabs
+  keep Herdr's `menu`.
+- Picking an account there opens the run window titled "Moving this Claude to
+  "<name>"" ("…to the chip's account" for Follow chip), with a note that it's stopped
+  with Ctrl+C and resumed with `--resume` as that account while the others stay as
+  they are; the toast says "<terminal>'s Claude resumed as <name>". When the
+  account's folder isn't logged in yet (a spinner on its row while that's checked),
+  the login window comes first ("Moving the Claude to this account." once done).
+  The account it's already on just closes the menu.
 - The resume dialog (after herdr-core restarted, on Ask; modal, 520x420): "Resume
   Claude sessions?", a line on why, one row per stopped session (a checkbox, its title
   over space · folder, the terminal on the right), "Always resume without asking
@@ -136,6 +158,20 @@ the menu and in a Usage panel beside the menu.
   its `account`. It writes shared `"claude-account.pinned"` (`{ home, terminals: {
   <terminal>: <name> | null } }`, every Claude found) when that changed; the tab bar runs it every 30s, also with
   After a reboot Off.
+- **Moving one Claude.** tab-plus passes the tab menu `{ target, terminal, account }`
+  (the tab's Claude terminal and its account as the tab label knows it) and sizes the
+  popup with `tabMenuSize(<saved accounts>, <pinned>)` from `core/logic.js` (a popup's
+  size is fixed when it opens; the chip's poll counts the accounts). `canMoveTo`
+  decides which row is the current one. Moving it is `restartIn(terminal, sleep,
+  { account: <name> })` (`null` for Follow chip): the usual restart, but resumed
+  pinned to `<name>`'s folder (`accountLine` typed
+  into the shell, or `accountArgv` in a new tab when Claude was the terminal's own
+  program). The conversation carries over because the folder's `projects` links to
+  `~/.claude/projects`. The live login and every other Claude are untouched, and no
+  token is copied: the folder must be logged in itself (`pinReady`), else
+  `login.js` logs it in first (props `move: <terminal>`). After typing into the
+  same terminal, `restartIn` updates that terminal in shared
+  `"claude-account.pinned"` so the tab's label changes at once.
 - A switch never restarts a pinned Claude: Restart this / Restart all and the dialog
   leave them out. Restarting or resuming one after a reboot keeps its account: in a
   new tab with the same argv form, or typed into a shell as `env
@@ -244,14 +280,16 @@ the menu and in a Usage panel beside the menu.
   `login.js` (`"login"`) and `resume.js` (`"resume"`). `usage.js` fetches usage and
   draws the badges, the bars and `usagePanel`, which the menu puts on its left. The
   chip opens the menu with `frame: "none", width: 648`. `lib.js` is what the views
-  call; `performSwitch` does the whole switch. `mod.json` adds the palette entry.
+  call; `performSwitch` does the whole switch, `performMove` moves one Claude.
+  `tabmenu.js` (`"tab"`) is the Claude tab's right-click menu. `mod.json` adds the palette entry.
 - `mods/claude-account/core/`: `logic.js` (pure: parsing process lists and command
   lines, kept flags, `planKeep`, `settle`, JSON style; no `herdr` import, so
   `node --test` runs it), `sessions.js` (`findClaudes`, `restartIn`, `keep`,
   `decide`) and `accounts.js` (`profiles`, `saveLive`, `useProfile`,
   `removeProfile`, the login steps, and for pinned tabs `pinReady`, `preparePin`,
   `finishPin`, `openPinned`, `relink`). `logic.js` also builds the pinned argv and
-  shell lines (`accountArgv`, `accountLine`) and decides what's linked and seeded
+  shell lines (`accountArgv`, `accountLine`), which account a tab's Claude is on
+  (`canMoveTo`), the tab menu's size (`tabMenuSize`), and decides what's linked and seeded
   (`linkedEntries`, `seedConfig`). `tab-plus/core/` holds copies of `logic.js`
   and `sessions.js`; `test/copies.test.mjs` fails when they differ.
 - `herdr` functions: `exec`, `hc`, `terminals`, `focused`, `agents`, `openOverlay`,
@@ -319,6 +357,11 @@ the menu and in a Usage panel beside the menu.
   window and a `claude auth login` tab; after logging in as its email a Claude tab
   opens with the account's name on it, and `/status` there shows that email while
   the chip shows another. Switching with Restart all leaves it running.
+- Right-clicking an unpinned Claude tab and picking another account under "Claude
+  account" restarts it in the same tab on the same conversation; the tab then shows
+  that account's name, `/status` there shows its email, and the chip and the other
+  Claudes keep theirs. "Follow chip" on it brings it back to the chip's account.
+  Right-clicking any other tab shows Herdr's own menu.
 - The chip shows a percent and the Usage panel beside the menu shows a bar per limit for each
   account with a valid token, matching Claude Code's `/usage`.
 - `~/.ai-accounts/herdr-claude-sessions.json` lists every Claude running in a herdr

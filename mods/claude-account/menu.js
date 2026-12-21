@@ -3,7 +3,8 @@
 // on its left ("Hide usage" or its x turns it off). The chip opens the popup
 // frameless and wide enough for both, so each card draws its own frame.
 // Each row's terminal button opens a Claude tab pinned to that account instead
-// (login.js logs its own folder in first if needed).
+// (login.js logs its own folder in first if needed). Moving one running Claude to
+// another account is in its tab's right-click menu (tabmenu.js).
 // Up/Down picks, Enter switches, Esc closes.
 
 import { div, svg } from "gpui-kit";
