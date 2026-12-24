@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Herdr mods and a layout: Claude Code account switching, plan usage and session
-resume, plus general tweaks (folder names on terminal tabs, an Editors list). New
-features go in their own mod under `mods/`. Everything is plain JavaScript
+resume, plus general tweaks (folder names on terminal tabs, an Editors list, a
+Services button for dekit). New features go in their own mod under `mods/`. Everything is plain JavaScript
 run by Herdr's mod runtime (`gpui-kit` views, the `herdr` module); there is no build
 step and no npm dependencies.
 
@@ -30,10 +30,15 @@ mods/claude-account/         the account mod; one mod, several views picked by p
 mods/tab-plus/               clone of Herdr 0.1.18's tab bar
   claude-chip.js             the account chip (reads the files itself)
   keep-claude.js             session snapshot every 30s and resume after core restart
+  services.js                the Services button and its popup
+  dekit.js                   asks `dekit` what runs, opens a project's console (I/O)
+  core/dekit.js              pure: dekit's task states, which space a project belongs to
   core/logic.js, core/sessions.js   COPIES of claude-account's, see below
 mods/footer-claude/          one-row sidebar footer (Add machine + Settings)
 mods/editors/                sidebar list of panes running an editor (nvim, vim, hx…)
   core/logic.js              pure: which panes, their labels, the block's height
+mods/spaces-plus/            clone of Herdr 0.1.21's Spaces list + a red dot when dekit fails
+  core/logic.js              pure: which failures a space shows
 test/                        node --test suites
 sync.sh / sync.ps1           copy between this repo and the Herdr app home
 ```
@@ -55,7 +60,8 @@ sync.sh / sync.ps1           copy between this repo and the Herdr app home
 - Tokens only ever go to `api.anthropic.com`. The usage cache in shared state holds
   percents and reset times, never tokens.
 - Shared state keys are prefixed `claude-account.` (e.g. `.restart`, `.keep`,
-  `.usage`, `.usage.shown`, `.current`, `.pinned`).
+  `.usage`, `.usage.shown`, `.current`, `.pinned`); `dekit.failed` is what
+  tab-plus tells spaces-plus.
 - A pinned account's folder (`~/.ai-accounts/claude/<name>/config`) logs in on its
   own; never copy a saved token into it (refresh tokens rotate).
 - Don't commit files Herdr writes itself: `gpui-kit.d.ts`, `jsconfig.json`, `*.error`.

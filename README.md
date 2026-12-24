@@ -1,8 +1,8 @@
 # herdr-mods
 
 Mods for [Herdr](https://herdr.dev). Today: Claude Code account switching (also one
-account per tab), plan usage, sessions back after a reboot, folder names on terminal tabs, and an Editors
-list in the sidebar.
+account per tab), plan usage, sessions back after a reboot, folder names on terminal tabs, an Editors
+list in the sidebar, and a Services button for [dekit](https://github.com/pvolok/dekit).
 
 ![herdr-mods](preview.png)
 
@@ -31,6 +31,11 @@ list in the sidebar.
   (`~` at home) instead of the program name, unless you renamed it.
 - **Editors list** – under Agents in the sidebar, every pane running Neovim, Vim,
   Helix, Emacs, nano… with the file it has open; click one to go to it.
+- **Services** – a tab bar button with how many [dekit](https://github.com/pvolok/dekit)
+  projects run and whether anything is starting or failed; click it for the list, and a
+  project to go to its console. Found however it was started (`mise run`, portless,
+  `dekit up`). Its tabs get the same icon, and a space whose dekit has a failed task gets
+  a red dot in the sidebar.
 - **No extra dependencies** – pure Herdr mod JavaScript. Windows, Linux, and
   Herdr's WSL mode.
 
@@ -54,8 +59,8 @@ herdr-app do layout.switch --name main-claude
 ```
 
 This adds the layout `main-claude` (Herdr's `main` plus the account chip) and the
-mods `claude-account`, `tab-plus`, `footer-claude` and `editors`. Your own layout is
-untouched; `ctrl-shift-l` switches back.
+mods `claude-account`, `tab-plus`, `footer-claude`, `editors` and `spaces-plus`. Your
+own layout is untouched; `ctrl-shift-l` switches back.
 
 `sync.sh` installs into `$HERDR_APP_HOME`, else `~/.config/herdr-app`; run from WSL
 it installs into the Windows Herdr's folder. Upgrading from the nushell version:
@@ -109,8 +114,11 @@ keeps the last numbers (marked stale) for 10 minutes.
 - The usage endpoint is undocumented and may change.
 - Neovim and Vim show the open file only with `set title`; otherwise the row shows
   the folder.
-- `tab-plus` and `main-claude` are clones of Herdr 0.1.18's tab bar and layout,
-  so they don't pick up Herdr's later changes to those.
+- Services are for this computer only, and up to 5 seconds behind. `dekit` must be on
+  the PATH Herdr runs programs with (in WSL mode, the distro's).
+- `tab-plus` and `main-claude` are clones of Herdr 0.1.18's tab bar and layout, and
+  `spaces-plus` of 0.1.21's Spaces list, so they don't pick up Herdr's later changes to
+  those.
 
 ## Developing
 
@@ -121,6 +129,6 @@ the code layout and [RECIPE.md](RECIPE.md) for the full spec.
 
 ## License
 
-Apache-2.0. `tab-plus`, `footer-claude`, the layout and `refresh.svg` are derived
+Apache-2.0. `tab-plus`, `spaces-plus`, `footer-claude`, the layout and `refresh.svg` are derived
 from Herdr's shipped files; the editor icons are from devicon (MIT). See
 [NOTICE](NOTICE).

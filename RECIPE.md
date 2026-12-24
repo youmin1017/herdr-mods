@@ -15,6 +15,9 @@ the menu and in a Usage panel beside the menu.
 
 - The whole window is Herdr's `main` layout (spaces and agents sidebar, tab bar,
   panes as cards, status bar).
+- Sidebar, Spaces: Herdr's list, plus a 6px `blocked` dot at the right end of a space whose
+  dekit has a failed task (tooltip `dekit: worker failed`); on the rail 5px, at the number's
+  top left.
 - Sidebar, under Agents: an Editors list, chrome background, 1px border on top. A
   41px heading "Editors" (11.5px, medium, dim) with the count after it (11px, dim)
   when there are any. One 30px row per pane running an editor (8px side padding,
@@ -28,6 +31,19 @@ the menu and in a Usage panel beside the menu.
   title says the buffer has unsaved changes (tooltip "Unsaved changes"). Focused
   pane: selected background; hover: hover background; tooltip: the full folder.
   On the rail, 26px rows with only the icon (15px) and a tooltip.
+- Tab bar, left of the account chip, while a dekit runs in any project: a Services button
+  like the chip (26px high, 8px side padding, 6px radius, muted 12px text, 5px gap; hover:
+  hover background, foreground text): `layers` (14px), how many dekits run, and a 6px dot in
+  the worst state's color: `blocked` when a task failed, `working` while something starts,
+  `ansi2` when up, else dim. Clicking it opens a 300px popup (Herdr's popup frame) 4px under
+  it, right edges aligned: "Services" (11px, dim) and a 30px row per project (8px side
+  padding, 5px radius, 12.8px text; hover: hover background), at most 420px high, then it
+  scrolls: an avatar like the Spaces list's (18px, 5px radius, white bold 10.5px letter), with
+  the project's initial in its space's color (`selected` with a muted letter when no space
+  has a terminal in it), the project's folder name, then in dim 11.5px what's up (`api, web`), starting
+  (`api starting`, a job: `db running`) or failed (`worker failed`, in `blocked`), or
+  "nothing running", and the state's 6px dot at the right. Tooltip: the folder and every
+  task's state. Clicking a row goes to dekit's console and closes the popup.
 - Tab bar, right end, before minimize/maximize/close: a 26px-high chip, 8px side
   padding, 6px radius, chrome background, muted 12px text: the Claude icon
   (`icons/claude.svg`, 14px), the saved profile name (else the email's local part,
@@ -120,6 +136,23 @@ the menu and in a Usage panel beside the menu.
 - The `editors` block sizes itself to its rows (`layout.resize {id: "editors", px}`):
   41 + 30 per row + 8, at most 6 rows before it scrolls; the heading alone (41px)
   when there are none; on the rail 26 per row + 8, or 0.
+- dekit is asked every 5s while the window is visible: `dekit runner list --json` (every
+  project's background runner, whoever started it), then for each running one its own
+  `binary` with `-C <root> ls --json`. Neither starts a runner. The list redraws only when
+  the answer changed. When `dekit` isn't there, it's looked for again every 60s.
+- A task is up when `ready`; starting while a service is `running` (its ready check hasn't
+  passed), a job at work while `running`; failed on `backoff`, `ready_timeout`, or an exit
+  with a code or signal. `idle` (never started, or stopped by someone), `done` and a clean
+  exit count as neither. Failed goes before starting, starting before up.
+- A runner belongs to a space when one of its terminals' live folder (`panes().cwd`) is at
+  or under the runner's root, the nearest root winning. tab-plus puts what failed in shared
+  `"dekit.failed"` (`{ <space id>: [{ root, text }] }`) for the Spaces list, when it changed.
+  A worktree listed under its checkout ignores a runner from outside its own top.
+- Clicking a Services row focuses the pane showing that project's console, one in a space it
+  belongs to first (the shown space before others): a terminal there whose front program is
+  `dekit` (no command, or `attach`), else one with such a process under its shell (`ps`, not
+  on Windows; for `mise run dev` or portless). With none open, a new tab in that space runs
+  `dekit -C <root> attach --no-start`. The popup asks dekit itself every 5s while open.
 
 - The chip reads `~/.claude.json` (`oauthAccount.emailAddress`) and matches it
   against the `claude` emails in `~/.ai-accounts/accounts.json` every 15 seconds.
@@ -233,8 +266,15 @@ the menu and in a Usage panel beside the menu.
 ## Built from
 
 - `layouts/main-claude.json`: `layout.clone main` (0.1.18), with the `tabs` block's mod
-  set to `tab-plus` and the `sidebar-footer` block set to `footer-claude`, 44px, and
-  an `editors` block (`mod: editors`, 41px) after `agents` in `sidebar-lists`.
+  set to `tab-plus`, the `spaces` block's to `spaces-plus` and the `sidebar-footer` block
+  set to `footer-claude`, 44px, and an `editors` block (`mod: editors`, 41px) after
+  `agents` in `sidebar-lists`.
+- `mods/spaces-plus`: `mod.clone spaces` (0.1.21), plus the red dot in `row` and `compact`
+  (`failureText` in `core/logic.js`, pure) and `top` in what it keeps of a place's git.
+- Services, in `mods/tab-plus`: `services.js` has the button and its popup, which is this mod
+  again with `props().view` `services`. `main.js` polls dekit (`refreshDekit`, not under
+  `checking()`). `dekit.js` has `loadDekit` and `openConsole`; `core/dekit.js` is pure,
+  tested by `test/dekit.test.mjs`.
 - `mods/editors`: one view in `main.js`; `core/logic.js` (pure: `isEditor`,
   `parseTitle`, `editorRows`, `blockHeight`) is tested by `test/editors.test.mjs`.
   It reads `panes()`, `spaces()` and `home()`, and resizes only when it is the
@@ -248,7 +288,10 @@ the menu and in a Usage panel beside the menu.
   a shell) is labeled with its pane's folder (`folderLabel(cwd, home())`: the last
   part, `~` at home) instead of the program name; the program icon stays. A Neovim
   tab's icon is devicon's color logo (`mods/tab-plus/neovim.svg`, a copy of
-  `mods/editors/icons/neovim.svg`) instead of the table's muted glyph.
+  `mods/editors/icons/neovim.svg`) instead of the table's muted glyph. A tab showing dekit's
+  console gets the Services button's `layers` icon (14px, muted) in place of its program's
+  (often `mise` or `node`); its label stays. Which terminals do is looked up with each dekit
+  poll (`loadConsoles`), the same way a Services row finds its console.
 - `mods/tab-plus/keep-claude.js`: `keepClaudes()`, run from `init` and every 30s
   (`cx.timer.every`), calls `keep()` from its copy of `core/sessions.js` and `notify`s
   what it resumed. `keep` reads the core's start (`hc server status --json`: now -
@@ -295,7 +338,7 @@ the menu and in a Usage panel beside the menu.
 - `herdr` functions: `exec`, `hc`, `terminals`, `focused`, `agents`, `openOverlay`,
   `closeOverlay`, `notify`, `run`, `shared`, `setShared`, `readTextFile`,
   `writeTextFile`, `home`, `spaces`, `checking`.
-- Programs: `hc`, `claude`; `ps`, `chmod`, `rm`, `ls` and `ln` on Linux,
+- Programs: `hc`, `claude`, `git`, `dekit` (optional); `ps`, `chmod`, `rm`, `ls` and `ln` on Linux,
   `powershell.exe`, `tasklist.exe` and `cmd.exe` (`rmdir`, `dir`, `mklink`, `del`) on
   Windows.
 
@@ -305,6 +348,11 @@ the menu and in a Usage panel beside the menu.
   keys are listed in `mods/editors/core/logic.js`. An editor missing from Herdr's
   table shows as `program`; it needs a `programs.json` entry under one of those keys.
 - A terminal whose program never set a title is titled with its address (`t13`).
+- A pane's program doesn't tell that dekit runs: behind `mise run` or portless it's `mise`
+  or `node`, and dekit has a terminal of its own. Only `dekit runner list` finds them all.
+- `terminals()`' `cwd` can be a folder the shell has left; `foreground.cwd` and
+  `panes().cwd` are where it is now.
+- dekit's `running` isn't "fine": a service stays there until its ready check passes.
 
 - Mods can't import files from another mod's folder, so the chip reads the account
   files itself, and tab-plus carries copies of `core/logic.js` and
@@ -348,8 +396,11 @@ the menu and in a Usage panel beside the menu.
 
 ## Done when
 
-- `herdr-app check` passes for `claude-account`, `tab-plus`, `footer-claude` and
-  `editors`, and `node --test` passes.
+- `herdr-app check` passes for `claude-account`, `tab-plus`, `footer-claude`, `editors`
+  and `spaces-plus`, and `node --test` passes.
+- `dekit up` in a project adds it to Services within 5 seconds; a task that exits with an
+  error turns the button's dot red and puts a red dot on the space with a terminal in that
+  project; `dekit down` removes both.
 - Opening `nvim -c "set title" README.md` in a new tab adds a "README.md · <folder>"
   row under Editors within a second; clicking it focuses that pane.
 - The chip shows the current saved profile name next to the window buttons.

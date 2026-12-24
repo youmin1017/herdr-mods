@@ -1,13 +1,21 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings, checking, home } from "herdr";
+import { spaces, panes, terminals, run, openOverlay, theme, window, shared, setShared, layout, settings, checking, home, props } from "herdr";
 import { loadClaudeAccount, claudeChip } from "./claude-chip.js";
 import { keepClaudes } from "./keep-claude.js";
+import { servicesChip, ServicesList, DEKIT_ICON } from "./services.js";
+import { loadDekit, loadConsoles } from "./dekit.js";
+import { failedBySpace } from "./core/dekit.js";
 import { folderLabel, accountOf, tabMenuSize } from "./core/logic.js";
 
 // Full-color logos in place of the program table's one-color glyph, by its key.
 // A copy of the editors mod's devicon logo (test/copies.test.mjs keeps them the same).
 const LOGOS = { nvim: "mods/tab-plus/neovim.svg" };
+
+// How often dekit is asked what runs, and how long until it's looked for again where it
+// isn't installed.
+const DEKIT_EVERY = 5000;
+const DEKIT_MISSING = 60000;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -51,6 +59,14 @@ function pinnedAccount(lead) {
 
 export default class Tabs extends View {
   init(_props, cx) {
+    // The popup under the Services button is this mod too (services.js).
+    this.list = props()?.view === "services" ? new ServicesList() : null;
+    if (this.list) return this.list.init(_props, cx);
+    this.dekit = []; // the dekit runners on this computer, with their tasks (loadDekit)
+    this.consoles = []; // the terminals showing a dekit console: their tabs get its icon
+    this.dekitAsking = false;
+    this.dekitNext = 0;
+    if (!checking()) { this.refreshDekit(cx); cx.timer.every(DEKIT_EVERY, (cx) => this.refreshDekit(cx)); }
     this.pressed = null;
     // The Claude account chip: poll the live login gently (it changes on switches and /login).
     this.claude = null;
@@ -63,6 +79,27 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+  }
+
+  // Redraws, and tells the Spaces list what failed, only when something changed: a redraw
+  // is the whole window's.
+  refreshDekit(cx) {
+    if (this.dekitAsking || Date.now() < this.dekitNext || window()?.visible === false) return;
+    this.dekitAsking = true;
+    cx.spawn(async (cx) => {
+      const found = await loadDekit();
+      const consoles = (found ?? this.dekit).length ? await loadConsoles().catch(() => this.consoles) : [];
+      this.dekitAsking = false;
+      // Not installed; or it failed this once, then keep what it showed and ask again.
+      if (!found && !this.dekit.length) this.dekitNext = Date.now() + DEKIT_MISSING;
+      const next = found ?? this.dekit;
+      const changed = JSON.stringify([next, consoles]) !== JSON.stringify([this.dekit, this.consoles]);
+      this.dekit = next;
+      this.consoles = consoles;
+      const failed = failedBySpace(spaces(), panes(), this.dekit);
+      if (JSON.stringify(failed) !== JSON.stringify(shared("dekit.failed") ?? {})) setShared("dekit.failed", failed);
+      if (changed) cx.notify();
+    });
   }
 
   // Herdr's tab menu, or for a tab running Claude claude-account's, which adds
@@ -128,7 +165,8 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render() {
+  render(cx) {
+    if (this.list) return this.list.render(cx);
     const t = theme();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -147,6 +185,7 @@ export default class Tabs extends View {
       const program = lead?.program;
       const name = label(c, lead);
       const account = pinnedAccount(lead);
+      const dekit = Boolean(lead?.terminal) && this.consoles.includes(lead.terminal);
       return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
@@ -159,8 +198,9 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.tabMenu(c, space); })
-        .when(Boolean(LOGOS[program?.key]), el => el.child(image(LOGOS[program.key]).size(14)))
-        .when(!LOGOS[program?.key] && Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
+        .when(dekit, el => el.child(svg(DEKIT_ICON).size(14).flex_none().text_color(t.muted)))
+        .when(!dekit && Boolean(LOGOS[program?.key]), el => el.child(image(LOGOS[program.key]).size(14)))
+        .when(!dekit && !LOGOS[program?.key] && Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(Boolean(account), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(account)))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
@@ -200,6 +240,7 @@ export default class Tabs extends View {
       .child(div().flex_1())
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+      .when(this.dekit.length > 0, el => el.child(servicesChip(t, this.dekit)))
       .child(claudeChip(t, this.claude))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tab-plus/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tab-plus/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

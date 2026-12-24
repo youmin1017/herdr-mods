@@ -5,7 +5,9 @@ mods, licensed under the Apache License, Version 2.0:
 
 - layouts/main-claude.json (cloned from Herdr's "main" layout)
 - mods/tab-plus/ (cloned from Herdr's "tabs" mod; claude-chip.js and the
-  account chip added)
+  account chip, services.js and dekit.js added)
+- mods/spaces-plus/ (cloned from Herdr's "spaces" mod; core/ and the failed dot
+  added)
 - mods/claude-account/refresh.svg (from Herdr's settings screen)
 
 Herdr: https://herdr.dev
