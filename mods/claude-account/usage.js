@@ -9,16 +9,13 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { home, readTextFile, shared, setShared } from "herdr";
-import { accountDir, sameEmail } from "./core/logic.js";
+import { accountDir, sameEmail, usageLimits } from "./core/logic.js";
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 export const CACHE_KEY = "claude-account.usage";
 const TTL = 5 * 60 * 1000;
 const FORCE_MIN = 30 * 1000; // a manual refresh still waits this long between fetches
 const BACKOFF = 10 * 60 * 1000;
-const LABELS = { session: "5-hour", weekly_all: "Weekly", weekly_opus: "Weekly Opus", weekly_sonnet: "Weekly Sonnet" };
-// Older responses have no `limits` list, only these.
-const FALLBACK = [["five_hour", "5-hour"], ["seven_day", "Weekly"], ["seven_day_opus", "Weekly Opus"], ["seven_day_sonnet", "Weekly Sonnet"]];
 
 async function readJson(path) {
   try {
@@ -27,12 +24,6 @@ async function readJson(path) {
   } catch {
     return null;
   }
-}
-
-function normalize(j) {
-  return Array.isArray(j?.limits) && j.limits.length
-    ? j.limits.map((l) => ({ label: LABELS[l.kind] ?? l.kind, percent: Number(l.percent ?? 0), resets: l.resets_at ?? null }))
-    : FALLBACK.filter(([k]) => j?.[k]).map(([k, label]) => ({ label, percent: Number(j[k].utilization ?? 0), resets: j[k].resets_at ?? null }));
 }
 
 class HttpError extends Error {
@@ -46,7 +37,7 @@ class HttpError extends Error {
 async function fetchLimits(token) {
   const r = await fetch(USAGE_URL, { headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" } });
   if (!r.ok) throw new HttpError(r.status);
-  return normalize(await r.json());
+  return usageLimits(await r.json());
 }
 
 /** The access token for a profile: the live file for the logged-in account (Claude keeps

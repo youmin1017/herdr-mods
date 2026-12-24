@@ -267,3 +267,24 @@ export function formatLike(before, value) {
   const compact = typeof before === "string" && before.trim() !== "" && !before.includes("\n");
   return compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
 }
+
+const LIMIT_LABELS = { session: "5-hour", weekly_all: "Weekly", weekly_opus: "Weekly Opus", weekly_sonnet: "Weekly Sonnet" };
+// Older usage responses have no `limits` list, only these.
+const OLD_LIMITS = [["five_hour", "5-hour"], ["seven_day", "Weekly"], ["seven_day_opus", "Weekly Opus"], ["seven_day_sonnet", "Weekly Sonnet"]];
+
+/** A usage limit's name. A `weekly_scoped` one covers a single model (or surface),
+ *  which only its `scope` names: { model: { display_name: "Fable" } } is "Weekly Fable". */
+export function limitLabel(l) {
+  if (LIMIT_LABELS[l.kind]) return LIMIT_LABELS[l.kind];
+  const of = l.scope?.model ?? l.scope?.surface;
+  const name = typeof of === "string" ? of : of?.display_name;
+  if (!name) return l.kind;
+  return l.group === "weekly" || l.kind === "weekly_scoped" ? `Weekly ${name}` : name;
+}
+
+/** The usage endpoint's response as [{ label, percent, resets }]. */
+export function usageLimits(j) {
+  return Array.isArray(j?.limits) && j.limits.length
+    ? j.limits.map((l) => ({ label: limitLabel(l), percent: Number(l.percent ?? 0), resets: l.resets_at ?? null }))
+    : OLD_LIMITS.filter(([k]) => j?.[k]).map(([k, label]) => ({ label, percent: Number(j[k].utilization ?? 0), resets: j[k].resets_at ?? null }));
+}

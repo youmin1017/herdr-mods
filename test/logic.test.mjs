@@ -5,6 +5,7 @@ import {
   stem, tokenize, keptFlags, parsePs, parseWinProcs, isClaude, terminalOf, claudeRecord,
   typeIntoShell, resumeArgv, planKeep, settle, formatLike, sameDir, folderLabel,
   accountDir, accountOf, linkedEntries, seedConfig, accountArgv, accountLine, canMoveTo, tabMenuSize,
+  limitLabel, usageLimits,
 } from "../mods/claude-account/core/logic.js";
 
 test("stem", () => {
@@ -193,4 +194,33 @@ test("tabMenuSize: room for the menu and the flyout beside it", () => {
   assert.deepEqual(tabMenuSize(2, false), { width: 424, height: 143 });
   assert.deepEqual(tabMenuSize(3, false), { width: 424, height: 165 });
   assert.deepEqual(tabMenuSize(2, true), { width: 424, height: 174 });
+});
+
+test("limitLabel: a scoped weekly limit is named by its model or surface", () => {
+  const scoped = (scope) => limitLabel({ kind: "weekly_scoped", group: "weekly", scope });
+  assert.equal(scoped({ model: { id: null, display_name: "Fable" }, surface: null }), "Weekly Fable");
+  assert.equal(scoped({ model: null, surface: { display_name: "Cowork" } }), "Weekly Cowork");
+  assert.equal(scoped({ model: null, surface: "Cowork" }), "Weekly Cowork");
+  assert.equal(scoped(null), "weekly_scoped");
+  assert.equal(limitLabel({ kind: "session", scope: null }), "5-hour");
+  assert.equal(limitLabel({ kind: "something_new" }), "something_new");
+});
+
+test("usageLimits: the limits list, else the older fields", () => {
+  const at = "2026-12-31T03:00:00+00:00";
+  assert.deepEqual(usageLimits({
+    five_hour: { utilization: 1 },
+    limits: [
+      { kind: "session", group: "session", percent: 0, resets_at: null, scope: null },
+      { kind: "weekly_all", group: "weekly", percent: 11, resets_at: at, scope: null },
+      { kind: "weekly_scoped", group: "weekly", percent: 22, resets_at: at, scope: { model: { id: null, display_name: "Fable" }, surface: null } },
+    ],
+  }), [
+    { label: "5-hour", percent: 0, resets: null },
+    { label: "Weekly", percent: 11, resets: at },
+    { label: "Weekly Fable", percent: 22, resets: at },
+  ]);
+  assert.deepEqual(usageLimits({ five_hour: { utilization: 54, resets_at: at }, seven_day: null, limits: [] }),
+    [{ label: "5-hour", percent: 54, resets: at }]);
+  assert.deepEqual(usageLimits(null), []);
 });

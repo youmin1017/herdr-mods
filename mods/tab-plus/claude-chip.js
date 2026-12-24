@@ -7,6 +7,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { home, readTextFile, openOverlay, focused, shared, setShared } from "herdr";
+import { usageLimits } from "./core/logic.js";
 
 async function readJson(path) {
   try {
@@ -20,7 +21,6 @@ async function readJson(path) {
 // Shared with the claude-account mod: { [email]: { limits, at, error?, stale?, retryAt? } }.
 const CACHE_KEY = "claude-account.usage";
 const TTL = 5 * 60 * 1000;
-const LABELS = { session: "5-hour", weekly_all: "Weekly", weekly_opus: "Weekly Opus", weekly_sonnet: "Weekly Sonnet" };
 
 /** The live account's cached usage, fetched (and cached for the other views) when it's
  *  older than 5 minutes. */
@@ -36,12 +36,7 @@ async function liveUsage(email) {
   });
   let entry;
   if (r.ok) {
-    const j = await r.json();
-    const limits = Array.isArray(j?.limits) && j.limits.length
-      ? j.limits.map((l) => ({ label: LABELS[l.kind] ?? l.kind, percent: Number(l.percent ?? 0), resets: l.resets_at ?? null }))
-      : [["five_hour", "5-hour"], ["seven_day", "Weekly"]].filter(([k]) => j?.[k])
-        .map(([k, label]) => ({ label, percent: Number(j[k].utilization ?? 0), resets: j[k].resets_at ?? null }));
-    entry = { limits, at: now };
+    entry = { limits: usageLimits(await r.json()), at: now };
   } else if (r.status === 429) {
     entry = { ...(old ?? { limits: [], error: "Rate limited by the usage API" }), stale: Boolean(old?.limits?.length), retryAt: now + 10 * 60 * 1000, at: old?.at ?? now };
   } else {

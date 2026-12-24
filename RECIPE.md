@@ -243,8 +243,9 @@ the menu and in a Usage panel beside the menu.
      folder.
 - Usage: `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer
   <access token>` and `anthropic-beta: oauth-2025-04-20`. Its `limits` list
-  (`kind` session / weekly_all / weekly_opus / weekly_sonnet, `percent`,
-  `resets_at`) is used, else `five_hour` / `seven_day` `utilization`. The logged-in
+  (`kind` session / weekly_all / weekly_opus / weekly_sonnet / weekly_scoped, `percent`,
+  `resets_at`) is used (a `weekly_scoped` one is named by its `scope`:
+  `model.display_name` "Fable" shows as "Weekly Fable"), else `five_hour` / `seven_day` `utilization`. The logged-in
   account's token comes from `~/.claude/.credentials.json`, the others' from their
   own folder's `.credentials.json` when it's unexpired and its email matches, else
   `~/.ai-accounts/claude/<name>/credentials.json`; expired tokens are reported,
